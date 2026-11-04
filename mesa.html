@@ -87,6 +87,7 @@ fieldset.radios{border:0;padding:0;margin:0;display:grid;gap:8px}
 fieldset.radios legend{font-weight:600;font-size:14px;color:var(--muted);margin-bottom:6px;padding:0}
 label.radio{display:flex;gap:10px;align-items:center;cursor:pointer}
 label.radio input{width:18px;height:18px;margin:0;accent-color:var(--brand)}
+.stack2{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px}.stack2 small{color:var(--muted);font-size:12px}
 .linkbtn{background:none;border:0;padding:0;color:var(--brand);font:600 13px var(--body);text-decoration:underline;cursor:pointer}
 .pend{background:var(--warn-bg);color:var(--warn);font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px;margin-left:6px}
 .shared{background:var(--info-bg);color:var(--info);font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px;margin-left:6px}
@@ -164,13 +165,13 @@ const OBJETIVOS = {
     partner: { solicitudes: 100, carpetas_completadas: 40, volumen: 1600 }
   },
   "2026-11": {
-    cliente: { solicitudes: 120, carpetas_completadas: 50, volumen: 1000 },
-    partner: { altas_partners: 50, solicitudes: 100, carpetas_completadas: 50, volumen: 1000 }
+    cliente: { solicitudes: 120, clientes_solicitudes: 50, carpetas_completadas: 40, volumen: 1000 },
+    partner: { altas_partners: 50, solicitudes: 100, clientes_solicitudes: 25, carpetas_completadas: 40, volumen: 1000 }
   }
 };
 // Volumen: siempre en MILLONES de pesos (1600 = $ 1.600 M).
 // Además del objetivo por rol, se puede cargar uno por persona: "2026-11": { cliente: {...}, "Nombre Apellido": { carpetas_completadas: 45 } }
-const APP_VERSION = "1.18 · 31/10/2026";
+const APP_VERSION = "1.19 · 04/11/2026";
 
 /* ================= DEFINICIÓN DE ROLES ================= */
 // t: "mes" = producción acumulada del mes (día 1 al jueves de corte) · "stock" = foto del estado actual
@@ -180,7 +181,7 @@ const ROLES = {
     principal: "carpetas_completadas",
     ind: [
       {id:"solicitudes", n:"Solicitudes de financiamiento", d:"Publicadas en el mes", t:"mes", obj:true},
-      {id:"clientes_solicitudes", n:"Clientes con solicitudes", d:"Clientes distintos en el mes", t:"mes", prom:"solicitudesPorCliente"},
+      {id:"clientes_solicitudes", n:"Clientes con solicitudes", d:"Clientes distintos en el mes", t:"mes", obj:true, prom:"solicitudesPorCliente"},
       {id:"oportunidades", n:"Oportunidades nuevas", d:"Ingresadas en el mes", t:"mes", trend:true},
       {id:"carpetas_completadas", n:"Carpetas completadas", d:"Pasaron a «completa» en el mes. Una vez por carpeta; una renovación no vuelve a contar.", t:"mes", obj:true},
       {id:"volumen", n:"Volumen transaccional (millones de $)", d:"En el mes · cargar en millones: 1.600 = $ 1.600 M", t:"mes", obj:true, money:"M"},
@@ -283,9 +284,20 @@ function evalInd(k, sem, ob, ant){
   if (k.prom){
     const P = PROMEDIOS[k.prom], num = sem.ind[P.num];
     const pr = (num != null && v > 0) ? Math.round(num / v * 10**P.dec) / 10**P.dec : null;
+    if (pr == null && k.obj){ const o = ob[k.id], p = pct(v, o);
+      return {obj:`Prom. – / ${o!=null?fmtNum(o,k.money):"sin cargar"}`, cum: p!=null?p+"%":"–",
+        objHtml:`<div class="stack2"><small title="${P.ayuda}">Prom. –</small><span>${o!=null?fmtNum(o,k.money):'<span class="why">sin cargar</span>'}</span></div>`,
+        cumHtml: p!=null?`<span class="pill ${pclass(p)}">${p}%</span>`:"–"}; }
     if (pr == null) return {obj:"Prom. –", objHtml:`<span title="${P.ayuda}">Prom. –</span>`, cum:"–", cumHtml:"–"};
     const c = P.regla(pr), sm = (P.etiquetas || SEMAFORO)[c];
     const vis = [sm.i, sm.t].filter(Boolean).join(" ");
+    if (k.obj){   // objetivo propio + promedio arriba
+      const o = ob[k.id], p = pct(v, o);
+      const oTxt = o != null ? fmtNum(o,k.money) : "sin cargar", pTxt = p != null ? p+"%" : "–";
+      return {obj:`Prom. ${fmtNum(pr,P.money)} / ${oTxt}`, cum:`${sm.pdf || sm.t} / ${pTxt}`, cls:c,
+        objHtml:`<div class="stack2"><small title="${P.ayuda}">Prom. ${fmtNum(pr,P.money)}</small><span>${o!=null?oTxt:'<span class="why">sin cargar</span>'}</span></div>`,
+        cumHtml:`<div class="stack2"><span class="pill ${c}" title="${P.ayuda}" aria-label="${sm.pdf || sm.t}">${vis}</span>${p!=null?`<span class="pill ${pclass(p)}">${p}%</span>`:"–"}</div>`};
+    }
     return {obj:"Prom. "+fmtNum(pr,P.money), objHtml:`<span title="${P.ayuda}">Prom. ${fmtNum(pr,P.money)}</span>`, cum: sm.pdf || sm.t, cls:c,
             cumHtml:`<span class="pill ${c}" title="${P.ayuda}" aria-label="${sm.pdf || sm.t}">${vis}</span>`};
   }
@@ -741,7 +753,7 @@ function construirPDF(sem, version){
   const antVal = k => (!ant || ant.ind[k.id] == null || (k.t === "mes" && mesDe(ant.fecha) !== mesDe(sem.fecha))) ? "–" : fmtNum(ant.ind[k.id], k.money);
   const difVal = k => { if (antVal(k) === "–" || sem.ind[k.id] == null) return "–"; const d = sem.ind[k.id] - ant.ind[k.id]; return (d>0?"+":"")+fmtNum(d,k.money).replace("$ -","-$ ")+(k.t==="mes" && d<0 && sem.correcciones && sem.correcciones[k.id] ? " (corrige el corte ant.)" : ""); };
   titulo("A. Producción del mes (acumulado a la fecha de corte)");
-  const colorCum = ci => d => { if (d.section==="body" && d.column.index===ci){ const t=String(d.cell.raw); const c = ["Bien","Mantener"].includes(t)||t.startsWith("Sube")?[15,122,61]:["Regular","Mejorar montos"].includes(t)?[143,91,0]:["Mal","Montos bajos"].includes(t)||t.startsWith("Baja")?[179,38,30]:null; if (c){ d.cell.styles.textColor=c; d.cell.styles.fontStyle="bold"; } } };
+  const colorCum = ci => d => { if (d.section==="body" && d.column.index===ci){ const t=String(d.cell.raw).split(" / ")[0]; const c = ["Bien","Mantener"].includes(t)||t.startsWith("Sube")?[15,122,61]:["Regular","Mejorar montos"].includes(t)?[143,91,0]:["Mal","Montos bajos"].includes(t)||t.startsWith("Baja")?[179,38,30]:null; if (c){ d.cell.styles.textColor=c; d.cell.styles.fontStyle="bold"; } } };
   if (conAnt) tabla(["Indicador","Objetivo",antLbl,actLbl,"Cumpl.","Diferencia"], r.ind.filter(k=>k.t==="mes").map(k=>{ const E = evalInd(k, sem, ob, ant); return [k.n+nota(k), E.obj, antVal(k), fmtNum(sem.ind[k.id],k.money), E.cum, difVal(k)]; }), {columnStyles:{1:{halign:"right"},2:{halign:"right"},3:{halign:"right",fontStyle:"bold"},4:{halign:"right"},5:{halign:"right"}}, didParseCell: colorCum(4)});
   else tabla(["Indicador","Objetivo","Valor","Cumpl."], r.ind.filter(k=>k.t==="mes").map(k=>{ const E = evalInd(k, sem, ob, null); return [k.n+nota(k), E.obj, fmtNum(sem.ind[k.id],k.money), E.cum]; }), {columnStyles:{1:{halign:"right"},2:{halign:"right",fontStyle:"bold"},3:{halign:"right"}}, didParseCell: colorCum(3)});
   titulo("A. Estado actual (stock a la fecha de corte)");
