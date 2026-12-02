@@ -167,11 +167,15 @@ const OBJETIVOS = {
   "2026-11": {
     cliente: { solicitudes: 120, clientes_solicitudes: 50, carpetas_completadas: 40, volumen: 1000 },
     partner: { altas_partners: 50, solicitudes: 100, clientes_solicitudes: 25, carpetas_completadas: 40, volumen: 1000 }
+  },
+  "2026-12": {
+    cliente: { clientes_solicitudes: 40, carpetas_completadas: 40, volumen: 1500 },
+    partner: { altas_partners: 40, clientes_solicitudes: 40, carpetas_completadas: 40, volumen: 1500 }
   }
 };
 // Volumen: siempre en MILLONES de pesos (1600 = $ 1.600 M).
 // Además del objetivo por rol, se puede cargar uno por persona: "2026-11": { cliente: {...}, "Nombre Apellido": { carpetas_completadas: 45 } }
-const APP_VERSION = "1.19 · 04/11/2026";
+const APP_VERSION = "1.20 · 02/12/2026";
 
 /* ================= DEFINICIÓN DE ROLES ================= */
 // t: "mes" = producción acumulada del mes (día 1 al jueves de corte) · "stock" = foto del estado actual
@@ -180,8 +184,8 @@ const ROLES = {
     nombre: "Ejecutivo de Atención al Cliente",
     principal: "carpetas_completadas",
     ind: [
-      {id:"solicitudes", n:"Solicitudes de financiamiento", d:"Publicadas en el mes", t:"mes", obj:true},
-      {id:"clientes_solicitudes", n:"Clientes con solicitudes", d:"Clientes distintos en el mes", t:"mes", obj:true, prom:"solicitudesPorCliente"},
+      {id:"solicitudes", n:"Solicitudes de financiamiento", d:"Publicadas en el mes", t:"mes", obj:true, prom:"solicitudesPorCliente"},
+      {id:"clientes_solicitudes", n:"Clientes con solicitudes", d:"Clientes distintos en el mes · suman solo score A y B", t:"mes", obj:true},
       {id:"oportunidades", n:"Oportunidades nuevas", d:"Ingresadas en el mes", t:"mes", trend:true},
       {id:"carpetas_completadas", n:"Carpetas completadas", d:"Pasaron a «completa» en el mes. Una vez por carpeta; una renovación no vuelve a contar.", t:"mes", obj:true},
       {id:"volumen", n:"Volumen transaccional (millones de $)", d:"En el mes · cargar en millones: 1.600 = $ 1.600 M", t:"mes", obj:true, money:"M"},
@@ -235,7 +239,7 @@ const ROLES = {
 };
 /* Indicadores con promedio en la columna Objetivo y semáforo en Cumpl. */
 const PROMEDIOS = {
-  solicitudesPorCliente: {num:"solicitudes", money:false, dec:1, regla: v => v <= 2.5 ? "ok" : v <= 3.5 ? "warn" : "bad",
+  solicitudesPorCliente: {num:"solicitudes", den:"clientes_solicitudes", money:false, dec:1, regla: v => v <= 2.5 ? "ok" : v <= 3.5 ? "warn" : "bad",
     ayuda:"Solicitudes / clientes. Hasta 2,5 bien · 2,5 a 3,5 regular · más de 3,5 mal",
     etiquetas:{ok:{i:"✔", t:"", pdf:"Bien"}, warn:{i:"⚠", t:"", pdf:"Regular"}, bad:{i:"✖", t:"", pdf:"Mal"}}},
   ticket: {num:"volumen", money:"M", dec:1, regla: v => v > 100 ? "ok" : v >= 50 ? "warn" : "bad",
@@ -282,16 +286,16 @@ function compAnt(k, sem, ant){
 function evalInd(k, sem, ob, ant){
   const v = sem.ind[k.id];
   if (k.prom){
-    const P = PROMEDIOS[k.prom], num = sem.ind[P.num];
-    const pr = (num != null && v > 0) ? Math.round(num / v * 10**P.dec) / 10**P.dec : null;
-    if (pr == null && k.obj){ const o = ob[k.id], p = pct(v, o);
+    const P = PROMEDIOS[k.prom], num = sem.ind[P.num], den = P.den ? sem.ind[P.den] : v;
+    const pr = (num != null && den > 0) ? Math.round(num / den * 10**P.dec) / 10**P.dec : null;
+    if (pr == null && k.obj && ob[k.id] != null){ const o = ob[k.id], p = pct(v, o);
       return {obj:`Prom. – / ${o!=null?fmtNum(o,k.money):"sin cargar"}`, cum: p!=null?p+"%":"–",
         objHtml:`<div class="stack2"><small title="${P.ayuda}">Prom. –</small><span>${o!=null?fmtNum(o,k.money):'<span class="why">sin cargar</span>'}</span></div>`,
         cumHtml: p!=null?`<span class="pill ${pclass(p)}">${p}%</span>`:"–"}; }
     if (pr == null) return {obj:"Prom. –", objHtml:`<span title="${P.ayuda}">Prom. –</span>`, cum:"–", cumHtml:"–"};
     const c = P.regla(pr), sm = (P.etiquetas || SEMAFORO)[c];
     const vis = [sm.i, sm.t].filter(Boolean).join(" ");
-    if (k.obj){   // objetivo propio + promedio arriba
+    if (k.obj && ob[k.id] != null){   // objetivo propio + promedio arriba
       const o = ob[k.id], p = pct(v, o);
       const oTxt = o != null ? fmtNum(o,k.money) : "sin cargar", pTxt = p != null ? p+"%" : "–";
       return {obj:`Prom. ${fmtNum(pr,P.money)} / ${oTxt}`, cum:`${sm.pdf || sm.t} / ${pTxt}`, cls:c,
